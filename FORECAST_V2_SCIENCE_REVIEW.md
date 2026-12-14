@@ -83,3 +83,6 @@ This was an API response/integration test, **not** a complete live browser/UI/CO
 3. Evaluate NOAA vs Open-Meteo wind/wave accuracy against historical observed data, and validate fishing-index performance against catch **and no-catch** effort logs.
 4. Ensure source attributions, terms of use and hazard disclaimers are acceptable.
 5. Only after approval merge the change to `main` and verify the public GoDaddy-linked forecast.
+
+## All-location provider audit — December 14, 2026
+All 15 location selections returned 144 hourly weather rows and 144 marine rows; all six requested numeric fields in each response were populated. This verifies availability, not accuracy. Texas City Dike channel/beach share coordinates and model grids; Seawolf Park shares their marine grid (29.291664, -94.79166). North Padre and Bob Hall also share model grids. Regional marine cells must not be represented as site-specific surf or channel conditions. Local station suitability, browser tests, licensing and catch-effort validation remain open. No production merge.
