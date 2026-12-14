@@ -14,12 +14,13 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 function clamp(n,a,b){return Math.max(a,Math.min(b,n))}
 function avg(a){return a.length?a.reduce((x,y)=>x+y,0)/a.length:null}
 async function getJson(url){const c=new AbortController();const timeout=setTimeout(()=>c.abort(),13000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timeout)}}
-function apiUrls(p){const lat=p[1],lon=p[2];return {weather:`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl&daily=sunrise,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=UTC&forecast_days=6`,marine:`https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&hourly=wave_height,wave_direction,wave_period,sea_surface_temperature,ocean_current_velocity,ocean_current_direction&length_unit=imperial&temperature_unit=fahrenheit&timezone=UTC&forecast_days=6`,tide:`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?begin_date=${new Date(Date.now()-86400000).toISOString().slice(0,10).replaceAll('-','')}&range=168&station=${p[3]}&product=predictions&datum=MLLW&time_zone=gmt&units=english&interval=h&format=json`}}
+function apiUrls(p){const lat=p[1],lon=p[2];return {weather:`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,precipitation_probability,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl&daily=sunrise,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=UTC&forecast_days=6`,marine:`https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&hourly=wave_height,wave_direction,wave_period,sea_surface_temperature,ocean_current_velocity,ocean_current_direction&length_unit=imperial&temperature_unit=fahrenheit&timezone=UTC&forecast_days=6`,tide:`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?begin_date=${new Date(Date.now()-86400000).toISOString().slice(0,10).replaceAll('-','')}&range=168&station=${p[3]}&product=predictions&datum=MLLW&time_zone=gmt&units=english&interval=h&format=json`,highLow:`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?begin_date=${new Date(Date.now()-86400000).toISOString().slice(0,10).replaceAll('-','')}&range=168&station=${p[3]}&product=predictions&datum=MLLW&time_zone=gmt&units=english&interval=hilo&format=json`}}
 function indexRows(json,cols){
  if(!Array.isArray(json?.hourly?.time))return [];
  return json.hourly.time.map((t,i)=>({time:t+'Z',...Object.fromEntries(cols.map(c=>[c,Number.isFinite(json.hourly[c]?.[i])?json.hourly[c][i]:null]))})).filter(r=>Number.isFinite(Date.parse(r.time)));
 }
 function solarMap(json){const days=json?.daily??{},out={};(days.time||[]).forEach((k,i)=>{if(days.sunrise?.[i]&&days.sunset?.[i])out[k]={sunrise:days.sunrise[i]+'Z',sunset:days.sunset[i]+'Z'}});return out}
+function highLowRows(json){return (json?.predictions||[]).map(x=>({time:x.t.replace(' ','T')+'Z',height:Number(x.v),type:x.type})).filter(x=>Number.isFinite(x.height)&&(x.type==='H'||x.type==='L'))}
 function tideRows(json){return (json?.predictions||[]).map(x=>({time:x.t.replace(' ','T')+'Z',height:Number(x.v)})).filter(x=>Number.isFinite(x.height))}
 function nearest(rows,t){if(!rows.length)return null;const ms=Date.parse(t);let best=null,dist=Infinity;for(const r of rows){const d=Math.abs(Date.parse(r.time)-ms);if(d<dist){best=r;dist=d}}return dist<=5400000?best:null}
 // Species profiles are explicit, provisional heuristics; not empirically calibrated catch probabilities.
@@ -59,7 +60,7 @@ function scoreHour(w,m,motion,prev,target,solar){
  score+=p.light[period];
  return Math.round(clamp(score,0,100));
 }
-function buildDays(weather,marine,tides,target,solar){
+function buildDays(weather,marine,tides,target,solar,highLow=[]){
  const start=Math.floor(Date.now()/3600000)*3600000;
  const ws=weather.filter(x=>Date.parse(x.time)>=start);
  const keys=[...new Set(ws.map(x=>dateKey(x.time)))].slice(0,5);
@@ -85,7 +86,7 @@ function buildDays(weather,marine,tides,target,solar){
   const peak=[...scored].sort((a,b)=>b.score-a.score||Date.parse(a.time)-Date.parse(b.time))[0]??null;
   const valid=hours.map(h=>h.tideHeight).filter(Number.isFinite);
   const score=avg(scored.map(h=>h.score));const solarDay=solar?.[key]??null;const coverage=hours.length?scored.length/hours.length:0;const dataConfidence=coverage>=.9?'High input coverage':coverage>=.5?'Partial input coverage':'Low input coverage';const lead=Math.max(0,(Date.parse(key+'T12:00:00Z')-Date.now())/86400000);const horizon=lead>2.5?'Extended outlook':lead>1.5?'Short-term outlook':'Near-term outlook';
-  return {key,hours,score,scoredHours:scored.length,best,peak,solarDay,dataConfidence,horizon,
+  return {key,hours,score,scoredHours:scored.length,best,peak,solarDay,dataConfidence,horizon,highLow:highLow.filter(x=>dateKey(x.time)===key),
    wind:avg(hours.map(h=>h.wind_speed_10m).filter(Number.isFinite)),windDir:meanAngle(hours.map(h=>h.wind_direction_10m).filter(Number.isFinite)),airTemp:avg(hours.map(h=>h.temperature_2m).filter(Number.isFinite)),waterTemp:avg(hours.map(h=>h.waterTemp).filter(Number.isFinite)),waveDir:meanAngle(hours.map(h=>h.waveDir).filter(Number.isFinite)),modeledCurrent:avg(hours.map(h=>h.modeledCurrent).filter(Number.isFinite)),
    gust:hours.some(h=>Number.isFinite(h.wind_gusts_10m))?Math.max(...hours.map(h=>h.wind_gusts_10m).filter(Number.isFinite)):null,
    rain:hours.some(h=>Number.isFinite(h.precipitation_probability))?Math.max(...hours.map(h=>h.precipitation_probability).filter(Number.isFinite)):null,
@@ -106,7 +107,7 @@ function moonPhase(k){const age=moonAge(k);return age<1.85?"New moon":age<7.38?"
 function labelDay(k){return new Date(k+'T12:00:00-06:00').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:TZ})}
 function render(){
  if(!snapshot)return;
- const days=buildDays(snapshot.weather,snapshot.marine,snapshot.tides,$('target').value,snapshot.solar);
+ const days=buildDays(snapshot.weather,snapshot.marine,snapshot.tides,$('target').value,snapshot.solar,snapshot.highLow);
  $('cards').innerHTML=days.map(d=>`<article class="card"><h2>${esc(labelDay(d.key))}</h2>
  <div class="score">${Number.isFinite(d.score)?Math.round(d.score):'—'}<small>/100</small></div>
  <span class="pill">${d.key===dateKey(Date.now())?'Remaining-day average':'Daily average'} · experimental</span><p class="small">${d.horizon} · ${d.dataConfidence} · not a bite probability</p>
@@ -116,7 +117,7 @@ function render(){
  <div class="metric"><b>${d.gust==null?'—':Math.round(d.gust)+' mph'}</b><span>Max gust</span></div>
  <div class="metric"><b>${d.wave==null?'—':d.wave.toFixed(1)+' ft'} ${compass(d.waveDir)}</b><span>Regional waves / direction</span></div>
  <div class="metric"><b>${d.rain==null?'—':d.rain+'%'}</b><span>Max rain chance</span></div><div class="metric"><b>${fmtUnit(d.airTemp,'°F')}</b><span>Mean air temperature</span></div><div class="metric"><b>${fmtUnit(d.waterTemp,'°F')}</b><span>Modeled regional sea-surface temperature</span></div><div class="metric"><b>${fmtUnit(d.modeledCurrent,'km/h',2)}</b><span>Modeled ocean current (not channel tidal current)</span></div><div class="metric"><b>${d.solarDay?fmtTime(d.solarDay.sunrise):'—'}</b><span>Sunrise (Central)</span></div><div class="metric"><b>${d.solarDay?fmtTime(d.solarDay.sunset):'—'}</b><span>Sunset (Central)</span></div>
- <div class="metric"><b>${d.tideRange.length?(Math.max(...d.tideRange)-Math.min(...d.tideRange)).toFixed(1)+' ft':'—'}</b><span>Regional tide range</span></div>
+ <div class="metric"><b>${d.tideRange.length?(Math.max(...d.tideRange)-Math.min(...d.tideRange)).toFixed(1)+' ft':'—'}</b><span>Regional tide range</span></div><div class="metric"><b>${d.highLow.length?d.highLow.map(x=>(x.type==='H'?'High':'Low')+' '+fmtTime(x.time)+' ('+x.height.toFixed(1)+' ft)').join('; '):'—'}</b><span>NOAA station high/low predictions (regional proxy)</span></div>
  <div class="metric"><b>${d.pressure==null?'—':pressureInHg(d.pressure).toFixed(2)+' inHg'}</b><span>Mean sea-level pressure</span></div>
  <div class="metric"><b>${trendLabel(d.pressureTrend)}</b><span>Forecast pressure trend</span></div>
  <div class="metric"><b>${moonPhase(d.key)} · ${moonIllumination(d.key)}%</b><span>Approx. phase · illumination</span></div>
@@ -141,10 +142,10 @@ async function load(){
  lastAttempt=Date.now();
  $('status').textContent='Fetching weather, marine waves and NOAA tide predictions…';
  const urls=apiUrls(p);
- const results=await Promise.allSettled([getJson(urls.weather),getJson(urls.marine),getJson(urls.tide)]);
+ const results=await Promise.allSettled([getJson(urls.weather),getJson(urls.marine),getJson(urls.tide),getJson(urls.highLow)]);
  if(seq!==requestSequence)return; // Ignore responses from a previously selected location.
- const [w,m,t]=results.map(x=>x.status==='fulfilled'?x.value:null);
- const fresh={solar:solarMap(w),weather:indexRows(w,['temperature_2m','precipitation_probability','wind_speed_10m','wind_direction_10m','wind_gusts_10m','pressure_msl']),marine:indexRows(m,['wave_height','wave_direction','wave_period','sea_surface_temperature','ocean_current_velocity','ocean_current_direction']),tides:tideRows(t)};
+ const [w,m,t,hl]=results.map(x=>x.status==='fulfilled'?x.value:null);
+ const fresh={highLow:highLowRows(hl),solar:solarMap(w),weather:indexRows(w,['temperature_2m','precipitation_probability','wind_speed_10m','wind_direction_10m','wind_gusts_10m','pressure_msl']),marine:indexRows(m,['wave_height','wave_direction','wave_period','sea_surface_temperature','ocean_current_velocity','ocean_current_direction']),tides:tideRows(t)};
  const allGood=fresh.weather.some(r=>[r.wind_speed_10m,r.wind_gusts_10m,r.precipitation_probability,r.pressure_msl].every(Number.isFinite))&&fresh.marine.some(r=>Number.isFinite(r.wave_height))&&fresh.tides.length;
  snapshotPlace=placeIndex;
  if(allGood){snapshot=fresh;cachedAt=Date.now();render();return;}
