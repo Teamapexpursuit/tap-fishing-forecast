@@ -7,7 +7,7 @@ const PLACES=[
 ['Texas City Dike · channel',29.37,-94.82,'8771450'],['Sea Wolf Park',29.34,-94.78,'8771450'],['Galveston jetties',29.34,-94.73,'8771341'],['Crystal Beach / Bolivar',29.46,-94.64,'8771341'],['Gilchrist',29.51,-94.48,'8770971'],['Rollover area',29.52,-94.51,'8770971'],['Surfside Beach',28.95,-95.29,'8772471'],['San Luis Pass',29.08,-95.12,'8771972'],['Sargent Beach',28.77,-95.61,'8772985'],['Matagorda Beach',28.60,-95.98,'8773146'],['Port Aransas',27.83,-97.06,'8775237'],['North Padre Island',27.57,-97.22,'8775792'],['Padre Island National Seashore',27.25,-97.34,'8775792'],['Bob Hall Pier area',27.58,-97.22,'8775792'],['Texas City Dike · beach',29.37,-94.82,'8771450']];
 const STATION_NAMES={'8771450':'Galveston Pier 21','8771341':'Galveston Bay Entrance, North Jetty','8770971':'Rollover Pass','8772471':'Freeport Harbor','8771972':'San Luis Pass','8772985':'Sargent','8773146':'Matagorda City','8775237':'Port Aransas','8775792':'Packery Channel'};
 const $=id=>document.getElementById(id);let snapshot=null;let cachedAt=0;let snapshotPlace=null;let refreshIncomplete=false;let lastAttempt=0;let requestSequence=0;const REFRESH_MS=12*60*60*1000;const TZ='America/Chicago';
-function dateKey(s){return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(s))}
+function dateKey(s){const parts=new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(s));const get=k=>parts.find(x=>x.type===k)?.value;return get('year')+'-'+get('month')+'-'+get('day')}
 function hourLocal(s){return Number(new Intl.DateTimeFormat('en-US',{timeZone:TZ,hour:'numeric',hourCycle:'h23'}).format(new Date(s)))}
 function fmtTime(s){return new Intl.DateTimeFormat('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'}).format(new Date(s))}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -86,9 +86,9 @@ function buildDays(weather,marine,tides,target,solar){
   }
   const peak=[...scored].sort((a,b)=>b.score-a.score||Date.parse(a.time)-Date.parse(b.time))[0]??null;
   const valid=hours.map(h=>h.tideHeight).filter(Number.isFinite);
-  const score=avg(scored.map(h=>h.score));
-  return {key,hours,score,scoredHours:scored.length,best,peak,
-   wind:avg(hours.map(h=>h.wind_speed_10m).filter(Number.isFinite)),
+  const score=avg(scored.map(h=>h.score));const solarDay=solar?.[key]??null;const coverage=hours.length?scored.length/hours.length:0;const dataConfidence=coverage>=.9?'High coverage':coverage>=.5?'Partial coverage':'Low coverage';const lead=Math.max(0,(Date.parse(key+'T12:00:00Z')-Date.now())/86400000);const horizon=lead>2.5?'Extended outlook':lead>1.5?'Short-term outlook':'Near-term outlook';
+  return {key,hours,score,scoredHours:scored.length,best,peak,solarDay,dataConfidence,horizon,
+   wind:avg(hours.map(h=>h.wind_speed_10m).filter(Number.isFinite)),windDir:meanAngle(hours.map(h=>h.wind_direction_10m).filter(Number.isFinite)),airTemp:avg(hours.map(h=>h.temperature_2m).filter(Number.isFinite)),waterTemp:avg(hours.map(h=>h.waterTemp).filter(Number.isFinite)),waveDir:meanAngle(hours.map(h=>h.waveDir).filter(Number.isFinite)),modeledCurrent:avg(hours.map(h=>h.modeledCurrent).filter(Number.isFinite)),
    gust:hours.some(h=>Number.isFinite(h.wind_gusts_10m))?Math.max(...hours.map(h=>h.wind_gusts_10m).filter(Number.isFinite)):null,
    rain:hours.some(h=>Number.isFinite(h.precipitation_probability))?Math.max(...hours.map(h=>h.precipitation_probability).filter(Number.isFinite)):null,
    wave:avg(hours.map(h=>h.wave).filter(Number.isFinite)),
@@ -97,6 +97,9 @@ function buildDays(weather,marine,tides,target,solar){
  });
 }
 function scoreText(value){return Number.isFinite(value)?Math.round(value)+'/100':'Unavailable'}
+function meanAngle(a){if(!a.length)return null;const s=a.reduce((v,x)=>v+Math.sin(x*Math.PI/180),0),c=a.reduce((v,x)=>v+Math.cos(x*Math.PI/180),0);return Math.hypot(s,c)<1e-8?null:(Math.atan2(s,c)*180/Math.PI+360)%360}
+function compass(x){return Number.isFinite(x)?['N','NE','E','SE','S','SW','W','NW'][Math.round(x/45)%8]:'—'}
+function fmtUnit(v,u,d=0){return Number.isFinite(v)?v.toFixed(d)+' '+u:'—'}
 function moonAge(k){return ((Date.parse(k+"T12:00:00Z")-Date.UTC(2000,0,6,18,14))/86400000%29.530588853+29.530588853)%29.530588853}
 function moonIllumination(k){return Math.round(50*(1-Math.cos(2*Math.PI*moonAge(k)/29.530588853)))}
 function pressureInHg(hpa){return hpa/33.8638866667}
@@ -108,13 +111,13 @@ function render(){
  const days=buildDays(snapshot.weather,snapshot.marine,snapshot.tides,$('target').value,snapshot.solar);
  $('cards').innerHTML=days.map(d=>`<article class="card"><h2>${esc(labelDay(d.key))}</h2>
  <div class="score">${Number.isFinite(d.score)?Math.round(d.score):'—'}<small>/100</small></div>
- <span class="pill">${d.key===dateKey(Date.now())?'Remaining-day average':'Daily average'} · experimental</span>
+ <span class="pill">${d.key===dateKey(Date.now())?'Remaining-day average':'Daily average'} · experimental</span><p class="small">${d.horizon} · ${d.dataConfidence} · not a bite probability</p>
  <p class="small">Peak hour: <strong>${scoreText(d.peak?.score)}</strong>${d.peak?' at '+fmtTime(d.peak.time):''}<br>${d.scoredHours} of ${d.hours.length} available hours scored</p>
  <div class="metrics">
- <div class="metric"><b>${d.wind==null?'—':Math.round(d.wind)+' mph'}</b><span>Mean wind</span></div>
+ <div class="metric"><b>${d.wind==null?'—':Math.round(d.wind)+' mph'} ${compass(d.windDir)}</b><span>Wind / direction</span></div>
  <div class="metric"><b>${d.gust==null?'—':Math.round(d.gust)+' mph'}</b><span>Max gust</span></div>
- <div class="metric"><b>${d.wave==null?'—':d.wave.toFixed(1)+' ft'}</b><span>Mean regional wave height</span></div>
- <div class="metric"><b>${d.rain==null?'—':d.rain+'%'}</b><span>Max rain chance</span></div>
+ <div class="metric"><b>${d.wave==null?'—':d.wave.toFixed(1)+' ft'} ${compass(d.waveDir)}</b><span>Regional waves / direction</span></div>
+ <div class="metric"><b>${d.rain==null?'—':d.rain+'%'}</b><span>Max rain chance</span></div><div class="metric"><b>${fmtUnit(d.airTemp,'°F')}</b><span>Mean air temperature</span></div><div class="metric"><b>${fmtUnit(d.waterTemp,'°F')}</b><span>Modeled regional sea-surface temperature</span></div><div class="metric"><b>${fmtUnit(d.modeledCurrent,'km/h',2)}</b><span>Modeled ocean current (not channel tidal current)</span></div><div class="metric"><b>${d.solarDay?fmtTime(d.solarDay.sunrise):'—'}</b><span>Sunrise (Central)</span></div><div class="metric"><b>${d.solarDay?fmtTime(d.solarDay.sunset):'—'}</b><span>Sunset (Central)</span></div>
  <div class="metric"><b>${d.tideRange.length?(Math.max(...d.tideRange)-Math.min(...d.tideRange)).toFixed(1)+' ft':'—'}</b><span>Regional tide range</span></div>
  <div class="metric"><b>${d.pressure==null?'—':pressureInHg(d.pressure).toFixed(2)+' inHg'}</b><span>Mean sea-level pressure</span></div>
  <div class="metric"><b>${trendLabel(d.pressureTrend)}</b><span>Forecast pressure trend</span></div>
