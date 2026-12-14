@@ -88,7 +88,7 @@ function buildDays(weather,marine,tides,target,solar,highLow=[]){
   const valid=hours.map(h=>h.tideHeight).filter(Number.isFinite);
   const score=avg(scored.map(h=>h.score));const solarDay=solar?.[key]??null;const coverage=hours.length?scored.length/hours.length:0;const dataConfidence=coverage>=.9?'High input coverage':coverage>=.5?'Partial input coverage':'Low input coverage';const lead=Math.max(0,(Date.parse(key+'T12:00:00Z')-Date.now())/86400000);const horizon=lead>2.5?'Extended outlook':lead>1.5?'Short-term outlook':'Near-term outlook';
   return {key,hours,score,scoredHours:scored.length,best,peak,solarDay,dataConfidence,horizon,highLow:highLow.filter(x=>dateKey(x.time)===key),
-   wind:avg(hours.map(h=>h.wind_speed_10m).filter(Number.isFinite)),windDir:meanAngle(hours.map(h=>h.wind_direction_10m).filter(Number.isFinite)),airTemp:avg(hours.map(h=>h.temperature_2m).filter(Number.isFinite)),waterTemp:avg(hours.map(h=>h.waterTemp).filter(Number.isFinite)),waveDir:meanAngle(hours.map(h=>h.waveDir).filter(Number.isFinite)),modeledCurrent:avg(hours.map(h=>h.modeledCurrent).filter(Number.isFinite)),
+   wind:avg(hours.map(h=>h.wind_speed_10m).filter(Number.isFinite)),windDir:meanAngle(hours.map(h=>h.wind_direction_10m).filter(Number.isFinite)),airTemp:avg(hours.map(h=>h.temperature_2m).filter(Number.isFinite)),waterTemp:avg(hours.map(h=>h.waterTemp).filter(Number.isFinite)),waveDir:meanAngle(hours.map(h=>h.waveDir).filter(Number.isFinite)),modeledCurrent:avg(hours.map(h=>h.modeledCurrent).filter(Number.isFinite)),wavePeriod:avg(hours.map(h=>h.period).filter(Number.isFinite)),
    gust:hours.some(h=>Number.isFinite(h.wind_gusts_10m))?Math.max(...hours.map(h=>h.wind_gusts_10m).filter(Number.isFinite)):null,
    rain:hours.some(h=>Number.isFinite(h.precipitation_probability))?Math.max(...hours.map(h=>h.precipitation_probability).filter(Number.isFinite)):null,
    wave:avg(hours.map(h=>h.wave).filter(Number.isFinite)),
@@ -111,19 +111,19 @@ function render(){
  const days=buildDays(snapshot.weather,snapshot.marine,snapshot.tides,$('target').value,snapshot.solar,snapshot.highLow);
  $('cards').innerHTML=days.map(d=>`<article class="card"><h2>${esc(labelDay(d.key))}</h2>
  <div class="score">${Number.isFinite(d.score)?Math.round(d.score):'—'}<small>/100</small></div>
- <span class="pill">${d.key===dateKey(Date.now())?'Remaining-day average':'Daily average'} · experimental</span><p class="small">${d.horizon} · ${d.dataConfidence} · not a bite probability</p>
+ <span class="pill">${d.key===dateKey(Date.now())?'Remaining-day average':'Daily average'} · experimental</span><p class="small">${d.horizon} · ${d.dataConfidence} · ${!PROFILES[$('target').value]?'Conditions only; species bite index not validated':'Unvalidated opportunity index; not a bite probability'}</p>
  <p class="small">Peak hour: <strong>${scoreText(d.peak?.score)}</strong>${d.peak?' at '+fmtTime(d.peak.time):''}<br>${d.scoredHours} of ${d.hours.length} available hours scored</p>
  <div class="metrics">
  <div class="metric"><b>${d.wind==null?'—':Math.round(d.wind)+' mph'} ${compass(d.windDir)}</b><span>Wind / direction</span></div>
  <div class="metric"><b>${d.gust==null?'—':Math.round(d.gust)+' mph'}</b><span>Max gust</span></div>
- <div class="metric"><b>${d.wave==null?'—':d.wave.toFixed(1)+' ft'} ${compass(d.waveDir)}</b><span>Regional waves / direction</span></div>
+ <div class="metric"><b>${d.wave==null?'—':d.wave.toFixed(1)+' ft'} ${compass(d.waveDir)}</b><span>Regional waves / direction</span></div><div class="metric"><b>${fmtUnit(d.wavePeriod,'sec',1)}</b><span>Regional wave period</span></div>
  <div class="metric"><b>${d.rain==null?'—':d.rain+'%'}</b><span>Max rain chance</span></div><div class="metric"><b>${fmtUnit(d.airTemp,'°F')}</b><span>Mean air temperature</span></div><div class="metric"><b>${fmtUnit(d.waterTemp,'°F')}</b><span>Modeled regional sea-surface temperature</span></div><div class="metric"><b>${fmtUnit(d.modeledCurrent,'km/h',2)}</b><span>Modeled ocean current (not channel tidal current)</span></div><div class="metric"><b>${d.solarDay?fmtTime(d.solarDay.sunrise):'—'}</b><span>Sunrise (Central)</span></div><div class="metric"><b>${d.solarDay?fmtTime(d.solarDay.sunset):'—'}</b><span>Sunset (Central)</span></div>
  <div class="metric"><b>${d.tideRange.length?(Math.max(...d.tideRange)-Math.min(...d.tideRange)).toFixed(1)+' ft':'—'}</b><span>Regional tide range</span></div><div class="metric"><b>${d.highLow.length?d.highLow.map(x=>(x.type==='H'?'High':'Low')+' '+fmtTime(x.time)+' ('+x.height.toFixed(1)+' ft)').join('; '):'—'}</b><span>NOAA station high/low predictions (regional proxy)</span></div>
  <div class="metric"><b>${d.pressure==null?'—':pressureInHg(d.pressure).toFixed(2)+' inHg'}</b><span>Mean sea-level pressure</span></div>
  <div class="metric"><b>${trendLabel(d.pressureTrend)}</b><span>Forecast pressure trend</span></div>
  <div class="metric"><b>${moonPhase(d.key)} · ${moonIllumination(d.key)}%</b><span>Approx. phase · illumination</span></div>
  </div></article>`).join('')||'<p>No upcoming weather hours are available.</p>';
- $('windows').innerHTML=days.flatMap(d=>d.best.map(h=>`<div class="window"><strong>${esc(labelDay(d.key))}</strong><br>${fmtTime(h.time)}–${fmtTime(h.end)}${dateKey(h.end)!==d.key?' (next day)':''}<br>Window average ${scoreText(h.score)} · ${h.tideDirection} tide at start</div>`)).join('')||'Not enough complete hourly data to estimate bite windows.';
+ $('windows').innerHTML=days.flatMap(d=>d.best.map(h=>`<div class="window"><strong>${esc(labelDay(d.key))}</strong><br>${fmtTime(h.time)}–${fmtTime(h.end)}${dateKey(h.end)!==d.key?' (next day)':''}<br>Window average ${scoreText(h.score)} · regional tide-height trend: ${h.tideDirection} at start</div>`)).join('')||(!PROFILES[$('target').value]?'Conditions only: no validated species-specific bite windows available.':'Not enough complete hourly data to estimate opportunity windows.');
  const missing=[];
  if(!snapshot.weather.length)missing.push('weather');
  if(!snapshot.marine.length)missing.push('marine waves');
