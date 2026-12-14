@@ -61,6 +61,21 @@ JavaScript parsed successfully and a standalone test harness invoked real `build
 
 **Not yet tested:** actual remote provider responses for each location, browser CORS and uptime, 5-day NOAA station coverage, all station IDs, all phone/iPad layouts, forecast-versus-observation metrics, catch outcomes, user acceptance. These are explicit pre-publication gates.
 
+## Live provider integration checks (December 14, 2026)
+
+Using exact v2.0 `apiUrls` and data parsing, Texas City Dike / Galveston Pier 21 returned successfully from all five requested sources:
+
+- Open-Meteo weather: **144 hourly entries** (6 UTC forecast days)
+- Open-Meteo marine: **144 hourly entries** (6 UTC forecast days), including water temperature, wave direction and modeled ocean current fields.
+- NOAA CO-OPS hourly predicted water level: **169 records** for the queried 168-hour period (inclusive endpoint).
+- NOAA high/low tide prediction: **19** events.
+- NOAA latest measured regional water level: successfully parsed.
+- Integrated actual responses with v2.0 `buildDays`: 5 local calendar dates, all scheduled hourly intervals scored for the existing experimental shark heuristic during the check.
+
+NOAA current-day hourly **prediction availability** was individually verified for all nine mapped station IDs: `8771450`, `8771341`, `8770971`, `8772471`, `8771972`, `8772985`, `8773146`, `8775237`, and `8775792`; all returned **25 hourly prediction rows** for the 24-hour range, including endpoint. This is an availability check **not a validation of local geographic accuracy**. The Rollover Pass historical station mapping requires additional geographic appropriateness review.
+
+This was an API response/integration test, **not** a complete live browser/UI/CORS check or a measured score accuracy result. Actual values are specific to the December 14 request and should not be treated as archived forecasts or ongoing guarantees.
+
 ## Prior to publication
 
 1. Verify real weather, marine and NOAA responses for the selected fishing sites; correct or remove unavailable tide stations and ocean-model fields. Perform browser and mobile integration tests.
