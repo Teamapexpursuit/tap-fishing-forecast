@@ -1,0 +1,72 @@
+name: Apex Weather Cache (public NOAA)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '11 0,12 * * *'
+  push:
+    paths:
+      - '.github/workflows/apex-weather-cache.yml'
+permissions:
+  contents: write
+concurrency:
+  group: apex-weather-cache
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve official NWS forecast grid and hourly guidance
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, datetime, time, urllib.request, urllib.error, re
+          from concurrent.futures import ThreadPoolExecutor
+          point_list = [(29.37,-94.82),(29.34,-94.78),(29.34,-94.73),(29.46,-94.64),(29.51,-94.48),(29.52,-94.51),(28.95,-95.29),(29.08,-95.12),(28.77,-95.61),(28.60,-95.98),(27.83,-97.06),(27.57,-97.22),(27.25,-97.34),(27.58,-97.22),(29.37,-94.82)]
+          root = pathlib.Path('apex-weather-cache')
+          root.mkdir(exist_ok=True)
+          def fetch(url):
+              if not url.startswith('https://api.weather.gov/'): raise ValueError('Invalid source')
+              req = urllib.request.Request(url, headers={'User-Agent':'TeamApexPursuit-FishingAdvantage/1.0 (https://teamapexpursuit.com)', 'Accept':'application/geo+json, application/json'})
+              with urllib.request.urlopen(req, timeout=18) as res: return json.load(res)
+          def get(url):
+              if not isinstance(url,str) or not re.fullmatch(r'https://api\.weather\.gov/gridpoints/[A-Z]{3}/\d+,\d+(/forecast/hourly)?',url): return None
+              try: return fetch(url)
+              except Exception as e: print('Grid unavailable:',str(e)[:120]); return None
+          fields=['updateTime','validTimes','temperature','probabilityOfPrecipitation','windSpeed','windDirection','windGust','waveHeight','waveDirection','wavePeriod','seaSurfaceTemperature']
+          def collect(point):
+              lat, lon = point
+              try:
+                  props=fetch(f'https://api.weather.gov/points/{lat},{lon}').get('properties',{})
+                  grid=get(props.get('forecastGridData'))
+                  gp=(grid or {}).get('properties',{})
+                  has_grid=any(isinstance(v.get('value'),(int,float)) for v in (gp.get('windSpeed') or {}).get('values',[]))
+                  hourly=None if has_grid else get(props.get('forecastHourly'))
+                  hp=(hourly or {}).get('properties',{})
+                  has_hourly=any(re.fullmatch(r'\d+(\.\d+)? mph',str(x.get('windSpeed',''))) for x in hp.get('periods',[]))
+                  if not (has_grid or has_hourly): return None
+                  return {'schema':1,'source':'NWS','fetchedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'latitude':lat,'longitude':lon,'grid':{'properties':{k:gp[k] for k in fields if k in gp}} if has_grid else None,'hourly':{'properties':{'updated':hp.get('updated'),'periods':hp.get('periods',[])[:168]}} if has_hourly else None}
+              except Exception as e: print(f'{point} unavailable: {str(e)[:150]}'); return None
+          unique=list(dict.fromkeys(point_list))
+          with ThreadPoolExecutor(max_workers=3) as pool: results=dict(zip(unique,pool.map(collect,unique)))
+          count=0
+          for i, point in enumerate(point_list):
+              data=results[point]
+              if data:
+                  (root/f'{i}.json').write_text(json.dumps(data,separators=(',',':'),allow_nan=False)+'\n')
+                  print(f'Location {i}: cached official NWS forecast')
+                  count+=1
+          if count==0: raise SystemExit('No valid NWS forecasts received; existing cache preserved')
+          print(f'Received {count}/{len(point_list)} locations; failures retain old files without new timestamps')
+          PY
+      - name: Publish only weather cache files
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apex-weather-cache
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Refresh official Apex NWS forecast cache"
+          git pull --rebase origin main
+          git push origin HEAD:main
