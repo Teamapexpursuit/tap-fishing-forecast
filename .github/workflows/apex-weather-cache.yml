@@ -14,7 +14,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Retrieve official NWS forecast grid and hourly guidance
@@ -29,7 +29,15 @@ jobs:
           def fetch(url):
               if not url.startswith('https://api.weather.gov/'): raise ValueError('Invalid source')
               req = urllib.request.Request(url, headers={'User-Agent':'TeamApexPursuit-FishingAdvantage/1.0 (https://teamapexpursuit.com)', 'Accept':'application/geo+json, application/json'})
-              with urllib.request.urlopen(req, timeout=18) as res: return json.load(res)
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(req, timeout=18) as res: return json.load(res)
+                  except urllib.error.HTTPError as e:
+                      if e.code not in (429, 500, 502, 503, 504) or attempt==2: raise
+                      time.sleep(6*(attempt+1))
+                  except (TimeoutError, urllib.error.URLError):
+                      if attempt==2: raise
+                      time.sleep(6*(attempt+1))
           def get(url):
               if not isinstance(url,str) or not re.fullmatch(r'https://api\.weather\.gov/gridpoints/[A-Z]{3}/\d+,\d+(/forecast/hourly)?',url): return None
               try: return fetch(url)
@@ -49,7 +57,7 @@ jobs:
                   return {'schema':1,'source':'NWS','fetchedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'latitude':lat,'longitude':lon,'grid':{'properties':{k:gp[k] for k in fields if k in gp}} if has_grid else None,'hourly':{'properties':{'updated':hp.get('updated'),'periods':hp.get('periods',[])[:168]}} if has_hourly else None}
               except Exception as e: print(f'{point} unavailable: {str(e)[:150]}'); return None
           unique=list(dict.fromkeys(point_list))
-          with ThreadPoolExecutor(max_workers=3) as pool: results=dict(zip(unique,pool.map(collect,unique)))
+          with ThreadPoolExecutor(max_workers=2) as pool: results=dict(zip(unique,pool.map(collect,unique)))
           count=0
           for i, point in enumerate(point_list):
               data=results[point]
