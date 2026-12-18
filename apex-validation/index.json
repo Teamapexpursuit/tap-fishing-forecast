@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "path": "records/2026-12-18T15",
+      "capturedAt": "2026-12-18T15:23:46.884Z",
+      "locations": 17,
+      "fullyCovered": 17
+    }
+  ]
+}
