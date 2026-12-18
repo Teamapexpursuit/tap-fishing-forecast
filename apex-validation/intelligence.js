@@ -1,0 +1,18 @@
+'use strict';
+// Evidence-only add-ons. Neither this file nor archive jobs change the conditions formula.
+const WEATHER_FIELDS=['temperature_2m','precipitation_probability','wind_speed_10m','wind_direction_10m','wind_gusts_10m','pressure_msl'];
+const MARINE_FIELDS=['wave_height','wave_direction','wave_period','swell_wave_height','swell_wave_period','swell_wave_direction','sea_surface_temperature','ocean_current_velocity','ocean_current_direction'];
+const ARCHIVE_ROOT='https://raw.githubusercontent.com/Teamapexpursuit/tap-fishing-forecast/main/apex-validation/';
+function inputConfidence(day,hasNws,checkedAt,now=Date.now()){
+ const n=day?.scoredHours||0,total=day?.expectedHours||0,ratio=total?Math.min(1,n/total):0;
+ const fresh=Number.isFinite(checkedAt)&&checkedAt<=now+60000&&now-checkedAt<=REFRESH_MS;
+ return {n,total,ratio,fresh,label:!fresh||!total?'Unavailable':ratio>=.9&&hasNws?'High':ratio>=.75?'Moderate':'Low',hasNws:!!hasNws};
+}
+function coreSnapshot(w,m,t){const weather=indexRows(w,WEATHER_FIELDS),marine=indexRows(m,MARINE_FIELDS),tides=tideRows(t);return {weather:mergeWeather(weather,tides),marine,tides,solar:solarMap(w),feeds:{weather:weather.some(r=>Number.isFinite(r.wind_speed_10m)),marine:marine.some(r=>Number.isFinite(r.wave_height)),tides:tides.length>0}}}
+function compareSort(rows){return [...rows].sort((a,b)=>(Number.isFinite(b.score)?b.score:-1)-(Number.isFinite(a.score)?a.score:-1)||a.index-b.index)}
+function matchedTides(pred,obs){const a=new Map(pred.filter(r=>Number.isFinite(r.height)&&Number.isFinite(Date.parse(r.time))).map(r=>[Date.parse(r.time),r.height]));const seen=new Set(),pairs=[];for(const r of obs){const t=Date.parse(r.time);if(seen.has(t)||!Number.isFinite(r.height)||!a.has(t))continue;seen.add(t);pairs.push({time:new Date(t).toISOString(),predicted:a.get(t),observed:r.height,error:r.height-a.get(t)})}return pairs.sort((a,b)=>Date.parse(a.time)-Date.parse(b.time))}
+function errorSummary(pairs){return {n:pairs.length,mae:pairs.length?avg(pairs.map(p=>Math.abs(p.error))):null,bias:pairs.length?avg(pairs.map(p=>p.error)):null}}
+function verifiedWaterRows(json,station){if(String(json?.metadata?.id)!==String(station)||!Array.isArray(json?.data))return [];return json.data.filter(r=>typeof r.t==='string'&&String(r.v??'').trim()!==''&&r.q==='v'&&(r.f==null||String(r.f).split(',').every(f=>f.trim()==='0'))).map(r=>({time:r.t.replace(' ','T')+'Z',height:Number(r.v)})).filter(r=>Number.isFinite(r.height)&&Number.isFinite(Date.parse(r.time)))}
+function observedHourlyUrl(station,begin,end){return 'https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station='+station+'&begin_date='+begin.replaceAll('-','')+'&end_date='+end.replaceAll('-','')+'&product=hourly_height&datum=MLLW&time_zone=gmt&units=english&application=Team_Apex_Pursuit&format=json'}
+function validArchive(a,index){const p=PLACES[index];return a?.schema===1&&a.model===MODEL_VERSION&&Number.isFinite(Date.parse(a.capturedAt))&&Date.parse(a.capturedAt)<=Date.now()+60000&&a.locations?.find(l=>l.index===index&&l.station===p[3]&&l.lat===p[1]&&l.lon===p[2])||null}
+function archivedPredictions(archives,index){const best=new Map();for(const a of archives){const l=validArchive(a,index);if(!l)continue;const captured=Date.parse(l.fetchedAt);if(!Number.isFinite(captured)||captured<Date.parse(a.capturedAt)||captured>Date.now()+60000)continue;for(const d of l.tides||[]){const t=Date.parse(d.time);if(!Number.isFinite(t)||!Number.isFinite(d.height)||t<=captured||t>Date.now())continue;const existing=best.get(t);if(!existing||captured<existing.captured)best.set(t,{...d,captured})}}return [...best.values()]}
