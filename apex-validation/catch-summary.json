@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-18T15:25:41.680Z",
+  "windowDays": 30,
+  "coverage": "Verified, exact-date and public-map-eligible records matched to dashboard location labels; other records excluded. Counts are database records, not individual fish or fishing effort.",
+  "records": [
+    {
+      "locationIndex": 0,
+      "area": "Texas City Dike · channel",
+      "date": "2026-11-19",
+      "species": "Redfish",
+      "speciesKey": "redfish",
+      "watch": "Catch Watch",
+      "records": 1
+    },
+    {
+      "locationIndex": 0,
+      "area": "Texas City Dike · channel",
+      "date": "2026-12-04",
+      "species": "Redfish",
+      "speciesKey": "redfish",
+      "watch": "Catch Watch",
+      "records": 1
+    }
+  ]
+}
