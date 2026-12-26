@@ -2,6 +2,12 @@
   "schema": 1,
   "entries": [
     {
+      "path": "records/2026-12-26T07",
+      "capturedAt": "2026-12-26T07:18:49.104Z",
+      "locations": 17,
+      "fullyCovered": 17
+    },
+    {
       "path": "records/2026-12-25T19",
       "capturedAt": "2026-12-25T19:20:16.191Z",
       "locations": 17,
