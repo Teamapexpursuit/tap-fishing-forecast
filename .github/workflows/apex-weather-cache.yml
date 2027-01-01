@@ -24,6 +24,8 @@ jobs:
           import json, pathlib, datetime, time, urllib.request, urllib.error, re
           from concurrent.futures import ThreadPoolExecutor
           point_list = [(29.37,-94.82),(29.34,-94.78),(29.34,-94.73),(29.46,-94.64),(29.51,-94.48),(29.52,-94.51),(28.95,-95.29),(29.08,-95.12),(28.77,-95.61),(28.60,-95.98),(27.83,-97.06),(27.57,-97.22),(27.25,-97.34),(27.58,-97.22),(29.37,-94.82)]
+          point_map = dict(enumerate(point_list))
+          point_map[23] = (29.714742,-94.994850) # Britton Park; preserve established location IDs
           root = pathlib.Path('apex-weather-cache')
           root.mkdir(exist_ok=True)
           def fetch(url):
@@ -56,17 +58,17 @@ jobs:
                   if not (has_grid or has_hourly): return None
                   return {'schema':1,'source':'NWS','fetchedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'latitude':lat,'longitude':lon,'grid':{'properties':{k:gp[k] for k in fields if k in gp}} if has_grid else None,'hourly':{'properties':{'updated':hp.get('updated'),'periods':hp.get('periods',[])[:168]}} if has_hourly else None}
               except Exception as e: print(f'{point} unavailable: {str(e)[:150]}'); return None
-          unique=list(dict.fromkeys(point_list))
+          unique=list(dict.fromkeys(point_map.values()))
           with ThreadPoolExecutor(max_workers=2) as pool: results=dict(zip(unique,pool.map(collect,unique)))
           count=0
-          for i, point in enumerate(point_list):
+          for i, point in point_map.items():
               data=results[point]
               if data:
                   (root/f'{i}.json').write_text(json.dumps(data,separators=(',',':'),allow_nan=False)+'\n')
                   print(f'Location {i}: cached official NWS forecast')
                   count+=1
           if count==0: raise SystemExit('No valid NWS forecasts received; existing cache preserved')
-          print(f'Received {count}/{len(point_list)} locations; failures retain old files without new timestamps')
+          print(f'Received {count}/{len(point_map)} locations; failures retain old files without new timestamps')
           PY
       - name: Publish only weather cache files
         shell: bash
